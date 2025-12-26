@@ -1,0 +1,201 @@
+---
+title: "scRNA-seq Cluster Snapshot (Markers: CD3D, MS4A1, LYZ, MKI67)"
+author: "Moyosore Shittu"
+date: "2025-12-11"
+output: html_document
+---
+
+## Introduction
+
+Single-cell RNA sequencing (scRNA-seq) allows the measurement of gene expression at the resolution of individual cells, enabling the identification of distinct cell types and states. In this study, we use a simulated dataset of 12 single cells, each quantified for four marker genes: CD3D, MS4A1, LYZ, and MKI67. The cells are manually labeled into Tcell, Bcell, and Myeloid clusters. This analysis demonstrates key methods for exploring scRNA-seq data, including per-cell expression totals, cluster-wise summaries, gene-specific patterns, and basic visualization.
+
+# Objective
+
+The main objectives of this analysis are:
+
+To explore and summarize the simulated single-cell dataset, including structure, gene-wise summaries, and total expression per cell.
+
+To verify whether marker gene expression patterns support the manually assigned cluster labels (Tcell, Bcell, Myeloid).
+
+To practice R programming techniques for data manipulation, subsetting, aggregation (using apply, tapply, sapply), and visualization (barplots).
+
+To interpret gene expression trends, identify highly proliferative cells (MKI67), and assess cluster activity patterns.
+
+# Creating a dataframe
+
+```{r}
+cells <- data.frame(
+  cell_id = paste0("cell", sprintf("%02d", 1:12)),
+  cluster = rep(c("Tcell", "Bcell", "Myeloid"), each=4),
+  CD3D = runif(12, 0, 10),
+  MS4A1 = runif(12, 0, 12),
+  LYZ = runif(12, 0, 8),
+  MKI67 = runif(12, 0, 15),
+  stringsAsFactors = FALSE
+)
+gene_cols <- c("CD3D","MS4A1","LYZ","MKI67")
+```
+
+# Q1: To check the overview of data
+
+```{r}
+str(cells)
+summary(cells[, gene_cols])
+```
+
+# Q2: Total expresssion percell
+
+```{r}
+cells$total <- apply(cells[, gene_cols], 1, sum)
+cells$total
+```
+
+# Q3: Label acting vs rest
+
+```{r}
+median_total <- median(cells$total)
+cells$status <- ifelse(cells$total > median_total, "Active", "Resting")
+cells$status
+```
+
+# Q4: Cluster-wise mean per gene
+
+```{r}
+cluster_means <- lapply(gene_cols, function(g) tapply(cells[[g]], cells$cluster, mean))
+names(cluster_means) <- gene_cols
+cluster_means
+
+# Which cluster is CD3D-high?
+cd3d_high <- names(which.max(cluster_means$CD3D))
+cd3d_high
+```
+
+# Q5: Single cell with highest MKI67
+
+```{r}
+max_idx <- which.max(cells$MKI67)
+cells[max_idx, c("cell_id", "MKI67")]
+```
+
+# Q6: Max gene per cell
+
+```{r}
+cells$max_gene <- apply(cells[, gene_cols], 1, function(x) gene_cols[which.max(x)])
+cells$max_gene
+```
+
+# Q7: Count cells per cluster and Active/Resting
+
+```{r}
+table(cells$cluster)
+table(cells$status)
+```
+
+# Q8: Create expression Matrix
+
+```{r}
+expr_mat <- as.matrix(cells[, gene_cols])
+rownames(expr_mat) <- cells$cell_id
+identical(rownames(expr_mat), cells$cell_id)
+```
+
+# Q9: Column means; highest marker
+
+```{r}
+col_means <- colMeans(expr_mat)
+col_means
+names(which.max(col_means))
+```
+
+# Q10: Row ranges; most uneven cell
+
+```{r}
+row_ranges <- apply(expr_mat, 1, function(x) max(x)-min(x))
+row_ranges
+names(which.max(row_ranges))
+```
+
+# Q11: Tcell subset, mean CD3D
+
+```{r}
+Tcells <- subset(cells, cluster=="Tcell")
+mean(Tcells$CD3D)
+mean(cells$CD3D)
+```
+
+# Q12: Rename MS4A1 → MS4A1_B
+
+```{r}
+colnames(cells)[colnames(cells)=="MS4A1"] <- "MS4A1_B"
+colnames(expr_mat)[colnames(expr_mat)=="MS4A1"] <- "MS4A1_B"
+gene_cols[gene_cols=="MS4A1"] <- "MS4A1_B"
+colnames(cells)
+```
+
+# Q13: Reorder cells by descending MKI67
+
+```{r}
+idx <- rev(order(cells$MKI67))
+cells_desc <- cells[idx, ]
+cells_desc$cell_id
+```
+
+# Q14: Create list scRNA
+
+```{r}
+markers <- c("CD3D","MS4A1_B","LYZ","MKI67")
+scRNA <- list(cells=cells, expr_mat=expr_mat, markers=markers)
+```
+
+# Q15: LYZ values for Myeloid
+
+```{r}
+LYZ_myeloid <- scRNA$expr_mat[scRNA$cells$cluster=="Myeloid", "LYZ"]
+LYZ_myeloid
+```
+
+# Q16: Barplot of MKI67 by cluster
+
+```{r}
+mki_cluster_means <- tapply(cells$MKI67, cells$cluster, mean)
+barplot(mki_cluster_means, main="Mean MKI67 by cluster", ylab="MKI67", xlab="Cluster", col=c("skyblue","pink","orange"))
+```
+
+# Q17: Standard deviation per gene
+
+```{r}
+sapply(cells[, markers], sd)
+```
+
+# Q18: Most active cluster on average
+
+```{r}
+prop_active <- tapply(cells$status=="Active", cells$cluster, mean)
+prop_active
+names(which.max(prop_active))
+```
+
+# Q19: Threshold \<1 → 0; how many changed
+
+```{r}
+expr_copy <- expr_mat
+num_changed <- sum(expr_copy < 1)
+expr_copy[expr_copy < 1] <- 0
+num_changed
+```
+
+# Q20: Interpretation, do markers pattern support cluster label
+
+In this simulated single-cell dataset:
+
+CD3D, a Tcell marker, is unexpectedly highest in Bcells, so it does not fully support the Tcell cluster.
+
+MS4A1_B, a Bcell marker, is elevated in Bcells, consistent with cluster labels.
+
+LYZ, a Myeloid marker, shows moderate expression in Myeloid cells, partially supporting the cluster label.
+
+MKI67, a proliferation marker, identifies cell05 as the most proliferative cell, showing variability in activity across clusters.
+
+Thresholding removed three low-expression values, illustrating data cleaning steps.
+
+Conclusion: Overall, the marker patterns partially support the assigned cluster labels. Some deviations are present due to the simulated nature of the dataset, but the analysis demonstrates how to verify cluster-marker relationships in scRNA-seq data.
